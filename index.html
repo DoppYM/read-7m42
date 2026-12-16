@@ -80,27 +80,45 @@ try{
  const body=new TextDecoder().decode(await read(Uint8Array.from(atob(packed),x=>x.charCodeAt(0))));
  const root=document.createElement('div');root.innerHTML=body;
  document.body.replaceChild(root,document.querySelector('#info'));
- async function loadAsset(el){
+ async function getResource(el){
+ const primary=el.dataset.file;
+ const mirror='https://cdn.jsdelivr.net/gh/DoppYM/read-7m42@main/'+primary;
+ const sources=[primary,mirror];
+ return new Promise((resolve,reject)=>{
+  const requests=[];
+  let failures=0,done=false;
+  async function attempt(url){
+   if(done)return;
+   const ctrl=typeof AbortController==='function'?new AbortController():null;
+   if(ctrl)requests.push(ctrl);
+   const delay=ctrl?setTimeout(()=>ctrl.abort(),50000):null;
+   try{
+    const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',...(ctrl?{signal:ctrl.signal}:{})});
+    if(!r.ok)throw Error('resource');
+    const content=await read(new Uint8Array(await r.arrayBuffer()));
+    if(done)return;
+    done=true;resolve(content);
+    for(const other of requests)if(other!==ctrl)other.abort();
+   }catch(error){
+    if(++failures===sources.length)reject(error)
+   }finally{if(delay)clearTimeout(delay)}
+  }
+  attempt(sources[0]);setTimeout(()=>attempt(sources[1]),2200)
+ })
+}
+
+
+async function loadAsset(el){
   if(el.hasAttribute('src')||el.busy)return;
   el.busy=true;
   let retry=el.parentElement.querySelector('.retry');
   if(retry)retry.textContent='正在加载…';
   try{
-   let last;
-   for(let n=0;n<2;n++){
-    const ctrl=typeof AbortController==='function'?new AbortController():null;
-    const delay=ctrl?setTimeout(()=>ctrl.abort(),15000):null;
-    try{
-     const r=await fetch(el.dataset.file,ctrl?{signal:ctrl.signal}:{});
-     if(!r.ok)throw Error('resource');
-     const content=await read(new Uint8Array(await r.arrayBuffer()));
+   const content=await getResource(el);
      el.src=URL.createObjectURL(new Blob([content],{type:el.dataset.type}));
      if(el.tagName==='AUDIO'){el.preload='metadata';el.load()}
      if(retry)retry.remove();
      return
-    }catch(error){last=error}finally{if(delay)clearTimeout(delay)}
-   }
-   throw last
   }catch(err){
    if(!retry){retry=document.createElement('span');retry.className='retry';el.parentElement.appendChild(retry)}
    retry.textContent='加载失败，点此重试';retry.onclick=e=>{e.stopPropagation();e.preventDefault();loadAsset(el)}
