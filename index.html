@@ -91,7 +91,7 @@ try{
    if(done)return;
    const ctrl=typeof AbortController==='function'?new AbortController():null;
    if(ctrl)requests.push(ctrl);
-   const delay=ctrl?setTimeout(()=>ctrl.abort(),50000):null;
+   const delay=ctrl?setTimeout(()=>ctrl.abort(),120000):null;
    try{
     const r=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',...(ctrl?{signal:ctrl.signal}:{})});
     if(!r.ok)throw Error('resource');
@@ -103,7 +103,7 @@ try{
     if(++failures===sources.length)reject(error)
    }finally{if(delay)clearTimeout(delay)}
   }
-  attempt(sources[0]);setTimeout(()=>attempt(sources[1]),2200)
+  attempt(sources[0]);setTimeout(()=>attempt(sources[1]),5500)
  })
 }
 
@@ -125,12 +125,23 @@ async function loadAsset(el){
   }finally{el.busy=false}
  }
  const files=Array.from(root.querySelectorAll('[data-file]'));
- if('IntersectionObserver' in window){
-  const io=new IntersectionObserver(rows=>rows.forEach(row=>{if(row.isIntersecting){io.unobserve(row.target);loadAsset(row.target)}}),{rootMargin:'850px'});
-  files.forEach(el=>io.observe(el))
- }else files.forEach(loadAsset);
- 
-'use strict';
+ const nearby=new Set();
+let activeDownloads=0;
+function pump(){
+ const gap=el=>{const b=el.getBoundingClientRect();return Math.max(0,b.top-innerHeight,-b.bottom)};
+ const sorted=Array.from(nearby).filter(el=>!el.hasAttribute('src')&&!el.busy&&!el.parentElement.querySelector('.retry')&&el.getClientRects().length>0).sort((a,b)=>gap(a)-gap(b));
+ while(activeDownloads<2 && sorted.length){
+  const el=sorted.shift();
+  activeDownloads++;
+  loadAsset(el).finally(()=>{activeDownloads--;pump()})
+ }
+}
+if('IntersectionObserver' in window){
+ const io=new IntersectionObserver(rows=>{for(const row of rows){if(row.isIntersecting)nearby.add(row.target);else nearby.delete(row.target)}pump()},{rootMargin:'380px'});
+ files.forEach(el=>io.observe(el))
+}else {files.forEach(el=>nearby.add(el));pump()}
+
+
 const $=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s));
 const arts=all('article'),links=all('nav a'),nav=$('nav'),menu=$('#menu'),q=$('#query'),series=$('#series'),tag=$('#tag'),back=$('#back'),forward=$('#forward'),zoom=$('dialog'),large=$('dialog img'),smallScreen=matchMedia('(max-width:880px)');
 const searchText=arts.map(a=>(a.id.slice(1)+' '+a.textContent).toLowerCase());
